@@ -34,3 +34,12 @@ pnpm-debug.log*
 
 # Turbopack
 .turbo/
+
+# Zero-Seed & Standard Exclusions
+.env.*
+!.env.example
+*.key
+*cookies*
+*credentials*
+.venv/
+__pycache__/
