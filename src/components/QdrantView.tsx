@@ -2,6 +2,7 @@
 
 import useSWR from 'swr';
 import { Boxes, Ruler, Hash, ArrowRightLeft } from 'lucide-react';
+import ServiceNotice from './ServiceNotice';
 
 interface CollectionInfo {
   name: string;
@@ -13,6 +14,7 @@ interface CollectionInfo {
 interface QdrantData {
   collections: CollectionInfo[];
   error?: string;
+  configured?: boolean;
 }
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
@@ -32,16 +34,25 @@ export default function QdrantView() {
     );
   }
 
+  if (data?.configured === false) {
+    return (
+      <ServiceNotice
+        icon={<Boxes size={40} />}
+        title="Qdrant is not connected"
+        text="Set QDRANT_URL in the environment variables to see it here."
+      />
+    );
+  }
+
   if (error || data?.error) {
     return (
-      <div className="glass-card p-6 text-center space-y-2">
-        <Boxes size={40} className="mx-auto text-red-400" />
-        <h3 className="text-lg font-semibold text-red-400">Qdrant Container Offline</h3>
-        <p className="text-sm text-slate-400">
-          Cannot connect on port 6333 — Start via OrbStack
-        </p>
-        {data?.error && <p className="text-xs text-slate-500 font-mono">{data.error}</p>}
-      </div>
+      <ServiceNotice
+        tone="error"
+        icon={<Boxes size={40} />}
+        title="Qdrant is offline"
+        text="Check that the server is running and QDRANT_URL is correct."
+        detail={data?.error}
+      />
     );
   }
 

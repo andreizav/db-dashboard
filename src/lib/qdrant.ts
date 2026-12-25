@@ -1,9 +1,14 @@
 import { QdrantClient } from '@qdrant/js-client-rest';
+import { checkService, serviceUrl, type ServiceStatus } from './service-config';
 
-const client = new QdrantClient({
-  url: process.env.QDRANT_URL || 'http://localhost:6333',
-  timeout: 3000,
-});
+const qdrantUrl = () => serviceUrl('QDRANT_URL', 'http://localhost:6333');
+
+let client: QdrantClient | null = null;
+
+function getClient(): QdrantClient {
+  client ??= new QdrantClient({ url: qdrantUrl(), timeout: 3000, checkCompatibility: false });
+  return client;
+}
 
 export interface CollectionInfo {
   name: string;
@@ -12,17 +17,12 @@ export interface CollectionInfo {
   distance: string;
 }
 
-export async function getQdrantStatus(): Promise<{ online: boolean; latencyMs?: number; error?: string }> {
-  const start = Date.now();
-  try {
-    await client.getCollections();
-    return { online: true, latencyMs: Date.now() - start };
-  } catch (err) {
-    return { online: false, error: (err as Error).message };
-  }
+export function getQdrantStatus(): Promise<ServiceStatus> {
+  return checkService(qdrantUrl, () => getClient().getCollections());
 }
 
 export async function listCollections(): Promise<CollectionInfo[]> {
+  const client = getClient();
   const response = await client.getCollections();
   const results: CollectionInfo[] = [];
 

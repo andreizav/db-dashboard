@@ -183,7 +183,7 @@ export default function PostgresView() {
         <Database size={40} className="mx-auto text-red-400" />
         <h3 className="text-lg font-semibold text-red-400">PostgreSQL Container Offline</h3>
         <p className="text-sm text-slate-400">
-          Cannot connect on port 5432 — Start via OrbStack
+          Check that the server is running and DATABASE_URL is correct.
         </p>
         {data?.error && <p className="text-xs text-slate-500 font-mono">{data.error}</p>}
       </div>

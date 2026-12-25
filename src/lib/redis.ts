@@ -1,33 +1,32 @@
 import IORedis from 'ioredis';
+import { checkService, serviceUrl, type ServiceStatus } from './service-config';
 
-function createRedisClient(): IORedis {
-  const url = process.env.REDIS_URL || 'redis://localhost:6379';
-  return new IORedis(url, {
-    maxRetriesPerRequest: 1,
+const redisUrl = () => serviceUrl('REDIS_URL', 'redis://localhost:6379');
+
+/** One short-lived connection per request: no reconnect loop in the background when Redis is down. */
+async function withRedis<T>(run: (client: IORedis) => Promise<T>): Promise<T> {
+  const client = new IORedis(redisUrl(), {
+    maxRetriesPerRequest: 0,
     connectTimeout: 3000,
     lazyConnect: true,
+    retryStrategy: () => null,
   });
-}
-
-let redis: IORedis | null = null;
-
-function getRedis(): IORedis {
-  if (!redis) {
-    redis = createRedisClient();
-  }
-  return redis;
-}
-
-export async function getRedisStatus(): Promise<{ online: boolean; latencyMs?: number; error?: string }> {
-  const client = getRedis();
-  const start = Date.now();
+  let connectionError: Error | undefined;
+  client.on('error', (err: Error) => {
+    connectionError = err;
+  });
   try {
-    await client.connect().catch(() => {});
-    await client.ping();
-    return { online: true, latencyMs: Date.now() - start };
+    await client.connect();
+    return await run(client);
   } catch (err) {
-    return { online: false, error: (err as Error).message };
+    throw connectionError ?? err;
+  } finally {
+    client.disconnect();
   }
+}
+
+export function getRedisStatus(): Promise<ServiceStatus> {
+  return checkService(redisUrl, () => withRedis((client) => client.ping()));
 }
 
 export interface RedisStats {
@@ -39,9 +38,7 @@ export interface RedisStats {
 }
 
 export async function getRedisInfo(): Promise<RedisStats> {
-  const client = getRedis();
-  await client.connect().catch(() => {});
-  const infoRaw = await client.info();
+  const infoRaw = await withRedis((client) => client.info());
 
   const parse = (key: string): string => {
     const match = infoRaw.match(new RegExp(`^${key}:(.+)$`, 'm'));

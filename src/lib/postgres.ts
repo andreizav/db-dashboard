@@ -1,31 +1,40 @@
 import { Pool } from 'pg';
+import { checkService, type ServiceStatus } from './service-config';
+
+/** Databases and tables the current role may open; others would fail the whole list. */
+const VISIBLE_DATABASE = `NOT datistemplate AND datallowconn AND has_database_privilege(datname, 'CONNECT')`;
+const VISIBLE_TABLE = `t.schemaname NOT IN ('pg_catalog', 'information_schema')
+      AND has_schema_privilege(t.schemaname, 'USAGE')
+      AND has_table_privilege(format('%I.%I', t.schemaname, t.tablename), 'SELECT')`;
 
 const pools = new Map<string, Pool>();
 
-function getConnectionString(dbName?: string): string {
-  const base = process.env.DATABASE_URL || 'postgresql://postgres:postgrespassword@localhost:5432/postgres';
-  const target = dbName || 'postgres';
-  try {
-    const url = new URL(base);
-    url.pathname = `/${target}`;
-    return url.toString();
-  } catch {
-    return `postgresql://postgres:postgrespassword@localhost:5432/${target}`;
-  }
+const BASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgrespassword@localhost:5432/postgres';
+
+/** The database named in DATABASE_URL: the only one a restricted role is sure to reach. */
+function defaultDatabase(): string {
+  return decodeURIComponent(new URL(BASE_URL).pathname.replace(/^\//, '')) || 'postgres';
 }
 
-export function getPool(dbName?: string): Pool {
-  const key = dbName || 'postgres';
-  if (!pools.has(key)) {
-    const pool = new Pool({
-      connectionString: getConnectionString(key),
-      connectionTimeoutMillis: 3000,
-      max: 5,
-      idleTimeoutMillis: 15000,
-    });
-    pools.set(key, pool);
-  }
-  return pools.get(key)!;
+function getConnectionString(dbName: string): string {
+  const url = new URL(BASE_URL);
+  url.pathname = `/${encodeURIComponent(dbName)}`;
+  return url.toString();
+}
+
+export function getPool(dbName: string = defaultDatabase()): Pool {
+  const existing = pools.get(dbName);
+  if (existing) return existing;
+  const pool = new Pool({
+    connectionString: getConnectionString(dbName),
+    connectionTimeoutMillis: 3000,
+    max: 5,
+    idleTimeoutMillis: 15000,
+  });
+  // An idle connection dropped by the server must not crash the process.
+  pool.on('error', (err) => console.error(`[postgres] idle client error (${dbName}): ${err.message}`));
+  pools.set(dbName, pool);
+  return pool;
 }
 
 export interface DatabaseInfo {
@@ -49,26 +58,16 @@ export interface ExtensionInfo {
   version: string;
 }
 
-export async function getPostgresStatus(): Promise<{
-  online: boolean;
-  latencyMs?: number;
-  databasesCount?: number;
-  error?: string;
-}> {
-  const start = Date.now();
-  try {
-    const pool = getPool();
-    const [_, countRes] = await Promise.all([
-      pool.query('SELECT 1'),
-      pool.query(
-        `SELECT count(*)::int as cnt FROM pg_database WHERE datistemplate = false AND datallowconn = true`
-      ),
-    ]);
-    const cnt = countRes.rows[0]?.cnt ?? 0;
-    return { online: true, latencyMs: Date.now() - start, databasesCount: cnt };
-  } catch (err) {
-    return { online: false, error: (err as Error).message };
-  }
+export async function getPostgresStatus(): Promise<ServiceStatus & { databasesCount?: number }> {
+  let databasesCount: number | undefined;
+  const status = await checkService(
+    () => BASE_URL,
+    async () => {
+      const res = await getPool().query(`SELECT count(*)::int AS cnt FROM pg_database WHERE ${VISIBLE_DATABASE}`);
+      databasesCount = res.rows[0]?.cnt ?? 0;
+    }
+  );
+  return { ...status, databasesCount };
 }
 
 export async function listDatabases(): Promise<DatabaseInfo[]> {
@@ -79,7 +78,7 @@ export async function listDatabases(): Promise<DatabaseInfo[]> {
       pg_size_pretty(pg_database_size(datname)) AS size,
       pg_database_size(datname)::bigint AS size_bytes
     FROM pg_database
-    WHERE datistemplate = false AND datallowconn = true
+    WHERE ${VISIBLE_DATABASE}
     ORDER BY datname
   `);
 
@@ -91,8 +90,8 @@ export async function listDatabases(): Promise<DatabaseInfo[]> {
       const dbPool = getPool(row.datname);
       const countRes = await dbPool.query(`
         SELECT count(*)::int AS cnt
-        FROM pg_tables
-        WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+        FROM pg_tables t
+        WHERE ${VISIBLE_TABLE}
       `);
       tablesCount = countRes.rows[0]?.cnt ?? 0;
     } catch {
@@ -147,7 +146,7 @@ async function fetchTablesForDatabase(dbName: string): Promise<TableInfo[]> {
         WHERE c.table_schema = t.schemaname AND c.table_name = t.tablename
       ) AS column_count
     FROM pg_tables t
-    WHERE t.schemaname NOT IN ('pg_catalog', 'information_schema')
+    WHERE ${VISIBLE_TABLE}
     ORDER BY t.schemaname, t.tablename
   `;
 
@@ -190,7 +189,7 @@ export async function listTables(dbName?: string): Promise<TableInfo[]> {
   const defaultPool = getPool();
   const dbsRes = await defaultPool.query(`
     SELECT datname FROM pg_database
-    WHERE datistemplate = false AND datallowconn = true
+    WHERE ${VISIBLE_DATABASE}
     ORDER BY datname
   `);
 

@@ -7,6 +7,8 @@ import { useState } from 'react';
 
 interface ServiceStatus {
   online: boolean;
+  configured: boolean;
+  host?: string;
   latencyMs?: number;
   databasesCount?: number;
   error?: string;
@@ -24,6 +26,11 @@ interface StatusData {
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
 
+function optionalValue(status?: ServiceStatus): string {
+  if (status && !status.configured) return 'Not connected';
+  return status?.online ? `${status.latencyMs}ms` : 'Offline';
+}
+
 export default function Overview() {
   const { data, isLoading, mutate } = useSWR<StatusData>('/api/status', fetcher, {
     refreshInterval: 15000,
@@ -36,7 +43,8 @@ export default function Overview() {
     setRefreshing(false);
   };
 
-  const onlineCount = [data?.postgres?.online, data?.redis?.online, data?.qdrant?.online].filter(Boolean).length;
+  const services = data ? [data.postgres, data.redis, data.qdrant].filter((s) => s.configured) : [];
+  const onlineCount = services.filter((s) => s.online).length;
 
   return (
     <div className="space-y-8">
@@ -45,7 +53,7 @@ export default function Overview() {
         <div>
           <h1 className="text-2xl font-bold text-white">System Overview</h1>
           <p className="text-sm text-slate-400 mt-1">
-            {isLoading ? 'Checking services…' : `${onlineCount}/3 services online`}
+            {isLoading ? 'Checking services…' : `${onlineCount}/${services.length} services online`}
           </p>
         </div>
         <button
@@ -62,7 +70,7 @@ export default function Overview() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatusCard
           title="PostgreSQL"
-          subtitle="localhost:5432"
+          subtitle={data?.postgres.host}
           online={data?.postgres?.online}
           value={
             data?.postgres?.online
@@ -75,18 +83,18 @@ export default function Overview() {
         />
         <StatusCard
           title="Redis"
-          subtitle="localhost:6379"
-          online={data?.redis?.online}
-          value={data?.redis?.online ? `${data.redis.latencyMs}ms` : 'Offline'}
+          subtitle={data?.redis.host}
+          online={data?.redis.configured ? data.redis.online : undefined}
+          value={optionalValue(data?.redis)}
           loading={isLoading}
           href="/redis"
           icon={<Cpu size={18} className="text-red-400" />}
         />
         <StatusCard
           title="Qdrant"
-          subtitle="localhost:6333"
-          online={data?.qdrant?.online}
-          value={data?.qdrant?.online ? `${data.qdrant.latencyMs}ms` : 'Offline'}
+          subtitle={data?.qdrant.host}
+          online={data?.qdrant.configured ? data.qdrant.online : undefined}
+          value={optionalValue(data?.qdrant)}
           loading={isLoading}
           href="/qdrant"
           icon={<Boxes size={18} className="text-violet-400" />}
@@ -114,7 +122,7 @@ export default function Overview() {
             { name: 'Redis', status: data.redis },
             { name: 'Qdrant', status: data.qdrant },
           ]
-            .filter((s) => !s.status.online && s.status.error)
+            .filter((s) => s.status.configured && !s.status.online && s.status.error)
             .map((s) => (
               <div key={s.name} className="glass-card px-4 py-3 flex items-center gap-3 text-sm">
                 <span className="w-2 h-2 rounded-full bg-red-400 dot-offline" />

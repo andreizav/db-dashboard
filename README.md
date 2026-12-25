@@ -149,6 +149,7 @@ cp .env.example .env.local
 DATABASE_URL="postgresql://postgres:postgrespassword@localhost:5432/postgres"
 REDIS_URL="redis://localhost:6379"
 QDRANT_URL="http://localhost:6333"
+# В production без REDIS_URL / QDRANT_URL сервис считается не подключённым.
 PROJECTS_DIR="/Users/andrey/Development/projects,/Users/andrey/Development/playground"
 ```
 

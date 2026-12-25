@@ -2,6 +2,7 @@
 
 import useSWR from 'swr';
 import { Cpu, HardDrive, Users, Clock } from 'lucide-react';
+import ServiceNotice from './ServiceNotice';
 
 interface RedisStats {
   usedMemoryHuman: string;
@@ -10,6 +11,7 @@ interface RedisStats {
   totalKeys: number;
   redisVersion: string;
   error?: string;
+  configured?: boolean;
 }
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
@@ -38,16 +40,25 @@ export default function RedisView() {
     );
   }
 
+  if (data?.configured === false) {
+    return (
+      <ServiceNotice
+        icon={<Cpu size={40} />}
+        title="Redis is not connected"
+        text="Set REDIS_URL in the environment variables to see it here."
+      />
+    );
+  }
+
   if (error || data?.error) {
     return (
-      <div className="glass-card p-6 text-center space-y-2">
-        <Cpu size={40} className="mx-auto text-red-400" />
-        <h3 className="text-lg font-semibold text-red-400">Redis Container Offline</h3>
-        <p className="text-sm text-slate-400">
-          Cannot connect on port 6379 — Start via OrbStack
-        </p>
-        {data?.error && <p className="text-xs text-slate-500 font-mono">{data.error}</p>}
-      </div>
+      <ServiceNotice
+        tone="error"
+        icon={<Cpu size={40} />}
+        title="Redis is offline"
+        text="Check that the server is running and REDIS_URL is correct."
+        detail={data?.error}
+      />
     );
   }
 

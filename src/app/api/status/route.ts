@@ -25,9 +25,9 @@ export async function GET() {
   ).length;
 
   return NextResponse.json({
-    postgres: unwrap(pg, { online: false, error: 'Postgres unreachable' }),
-    redis: unwrap(redis, { online: false, error: 'Redis unreachable' }),
-    qdrant: unwrap(qdrant, { online: false, error: 'Qdrant unreachable' }),
+    postgres: unwrap(pg, { online: false, configured: true, error: 'Postgres unreachable' }),
+    redis: unwrap(redis, { online: false, configured: true, error: 'Redis unreachable' }),
+    qdrant: unwrap(qdrant, { online: false, configured: true, error: 'Qdrant unreachable' }),
     projects: {
       total: projectList.length,
       withDb: withDbCount,
